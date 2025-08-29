@@ -60,6 +60,7 @@ var spokeVNetLinks = concat(
 
 var vnetHubSplitTokens = !empty(vnetHubResourceId) ? split(vnetHubResourceId, '/') : array('')
 var openAiDnsZoneName = 'privatelink.openai.azure.com' 
+var privateDnsZoneScope = empty(hubVNetName) ? resourceGroup() : resourceGroup(vnetHubSplitTokens[2], vnetHubSplitTokens[4]) 
 
 resource vnetSpoke 'Microsoft.Network/virtualNetworks@2022-01-01' existing = {
   scope: resourceGroup(spokeSubscriptionId, spokeResourceGroupName)
@@ -73,7 +74,7 @@ resource spokePrivateEndpointSubnet 'Microsoft.Network/virtualNetworks/subnets@2
 
 
 module openAI '../../../../../shared/bicep/cognitive-services/open-ai.bicep' = {
-  name: 'openAI-${name}-Deployment'
+  name: take('openAI-${name}-Deployment', 64)
   params: {
     name: name
     location: location
@@ -89,7 +90,7 @@ module openAI '../../../../../shared/bicep/cognitive-services/open-ai.bicep' = {
 }
 
 module gpt35TurboDeployment  '../../../../../shared/bicep/cognitive-services/open-ai.Gpt.deployment.bicep' = if (deployOpenAiGptModel) {
-    name: 'GPT-${name}-Deployment'
+    name: take('GPT-${name}-Deployment', 64)
     params: {
       openAiName: name
       deploymentName: deploymentName
@@ -102,7 +103,7 @@ module gpt35TurboDeployment  '../../../../../shared/bicep/cognitive-services/ope
 module openAiPrivateDnsZone '../../../../../shared/bicep/network/private-dns-zone.bicep' =  {
   // conditional scope is not working: https://github.com/Azure/bicep/issues/7367
   //scope: empty(vnetHubResourceId) ? resourceGroup() : resourceGroup(vnetHubSplitTokens[2], vnetHubSplitTokens[4]) 
-  scope: empty(hubVNetName) ? resourceGroup() : resourceGroup(vnetHubSplitTokens[2], vnetHubSplitTokens[4])
+  scope: privateDnsZoneScope
   name: take('${replace(openAiDnsZoneName, '.', '-')}-PrivateDnsZoneDeployment', 64)
   params: {
     name: openAiDnsZoneName
