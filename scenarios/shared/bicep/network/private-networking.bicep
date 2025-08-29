@@ -30,6 +30,7 @@ param location string = resourceGroup().location
 
 // check to see if theres a '/' in the vnetHubResourceId. if there isnt, its an invalid input and default resource group will be used
 var vnetHubSplitTokens = contains(vnetHubResourceId, '/') ? split(vnetHubResourceId, '/') : array('')
+var privateDnsZoneScope = contains(vnetHubResourceId, '/') ? resourceGroup(vnetHubSplitTokens[2], vnetHubSplitTokens[4])  : resourceGroup()
 
 // ------------------
 // RESOURCES
@@ -37,7 +38,7 @@ var vnetHubSplitTokens = contains(vnetHubResourceId, '/') ? split(vnetHubResourc
 
 // Deploy the private DNS zone in the spoke resource group if no valid resource id is provided
 module privateDnsZone 'private-dns-zone.bicep' = {
-  scope: contains(vnetHubResourceId, '/') ? resourceGroup(vnetHubSplitTokens[2], vnetHubSplitTokens[4]) : resourceGroup()
+  scope: privateDnsZoneScope
   name: 'privateDnsZoneDeployment-${uniqueString(azServiceId, privateEndpointSubResourceName)}'
   params: {
     name: azServicePrivateDnsZoneName
