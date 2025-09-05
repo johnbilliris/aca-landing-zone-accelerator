@@ -3,7 +3,7 @@
         {
             "name": "HealthProbes",
             "properties": {
-                "description": "Sllow HealthProbes from gateway Manager.",
+                "description": "allow HealthProbes from gateway Manager.",
                 "protocol": "*",
                 "sourceAddressPrefix": "GatewayManager",
                 "sourcePortRange": "*",

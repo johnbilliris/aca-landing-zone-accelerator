@@ -1,4 +1,5 @@
 targetScope = 'subscription'
+extension microsoftGraphV1
 
 // ------------------
 //    PARAMETERS
@@ -142,6 +143,22 @@ param deployAzurePolicies bool = true
 ])
 param ddosProtectionMode string = 'Disabled'
 
+@description('Optional. If true, Managed DevOps Pool resources will be deployed.')
+param deployManagedDevOpsPool bool = false
+@description('Optional. Location for the Managed DevOps Pool resources. Either in the Hub or the Spoke network.')
+@allowed([
+  'Hub'
+  'Spoke'
+])
+param managedDevOpsPoolLocation string = 'Hub'
+
+@description('CIDR to use for the Managed DevOps Pool subnet.')
+param managedDevOpsPoolSubnetAddressPrefix string = ''
+
+@description('The name of the Azure DevOps organization for the Managed DevOps Pool.')
+param azureDevOpsOrganization string = ''
+
+
 // ------------------
 // VARIABLES
 // ------------------
@@ -170,6 +187,10 @@ module hub 'modules/01-hub/deploy.hub.bicep' = if (deployHub) {
     azureFirewallSubnetManagementAddressPrefix: azureFirewallSubnetManagementAddressPrefix
     gatewaySubnetAddressPrefix: gatewaySubnetAddressPrefix
     spokeInfraSubnetAddressPrefix: spokeInfraSubnetAddressPrefix
+    deployManagedDevOpsPool: deployManagedDevOpsPool
+    managedDevOpsPoolLocation: managedDevOpsPoolLocation
+    managedDevOpsPoolSubnetAddressPrefix: managedDevOpsPoolSubnetAddressPrefix
+    azureDevOpsOrganization: azureDevOpsOrganization
   }
 }
 
@@ -205,6 +226,10 @@ module spoke 'modules/02-spoke/deploy.spoke.bicep' = {
     vmJumpBoxSubnetAddressPrefix: vmJumpBoxSubnetAddressPrefix
     vmAuthenticationType: vmAuthenticationType
     deployAzurePolicies: deployAzurePolicies
+    deployManagedDevOpsPool: deployManagedDevOpsPool
+    managedDevOpsPoolLocation: managedDevOpsPoolLocation
+    managedDevOpsPoolSubnetAddressPrefix: managedDevOpsPoolSubnetAddressPrefix
+    azureDevOpsOrganization: azureDevOpsOrganization
   }
 }
 

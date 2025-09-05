@@ -37,7 +37,7 @@ var ddosProtectionPlan = {
 // RESOURCES
 // ------------------
 
-resource vnet 'Microsoft.Network/virtualNetworks@2022-07-01' = {
+resource vnet 'Microsoft.Network/virtualNetworks@2024-07-01' = {
   name: vnetName
   location: location
   properties: {

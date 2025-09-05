@@ -50,6 +50,21 @@ param azureFirewallSubnetManagementAddressPrefix string
 @description('CIDR of the spoke infrastructure subnet.')
 param spokeInfraSubnetAddressPrefix string
 
+@description('Optional. If true, Managed DevOps Pool resources will be deployed.')
+param deployManagedDevOpsPool bool = false
+
+@description('Optional. Location for the Managed DevOps Pool resources. Either in the Hub or the Spoke network.')
+@allowed([
+  'Hub'
+  'Spoke'
+])
+param managedDevOpsPoolLocation string = 'Hub'
+
+@description('CIDR to use for the Managed DevOps Pool subnet.')
+param managedDevOpsPoolSubnetAddressPrefix string = ''
+
+@description('The name of the Azure DevOps organization for the Managed DevOps Pool.')
+param azureDevOpsOrganization string = ''
 
 // ------------------
 // VARIABLES
@@ -60,7 +75,33 @@ var gatewaySubnetName = 'GatewaySubnet'
 
 // This cannot be another value
 var azureFirewallSubnetName = 'AzureFirewallSubnet'
-var AzureFirewallManagementSubnetName = 'AzureFirewallManagementSubnet'
+var azureFirewallManagementSubnetName = 'AzureFirewallManagementSubnet'
+var managedDevOpsPoolSubnetName = 'ManagedDevOpsPoolSubnet'
+
+var deployManagedDevOpsPoolInHub = deployManagedDevOpsPool && managedDevOpsPoolLocation == 'Hub'
+var managedDevOpsPoolSubnet = [
+  { 
+    name: managedDevOpsPoolSubnetName
+    properties: {
+      addressPrefix: managedDevOpsPoolSubnetAddressPrefix
+      networkSecurityGroup: {
+        id: nsgDevOpsPool.outputs.nsgId
+      }
+      routeTable: azfw.outputs.afwPrivateIp != '' ? {
+        id: egressLockdownUdr.outputs.resourceId
+      } : null
+      delegations: [
+        {
+          name: 'devopspooldelegation'
+          properties: {
+            serviceName: 'Microsoft.DevopsInfrastructure/pools'
+          }
+        }
+      ]
+      defaultOutboundAccess: false
+    }
+  }
+]
 
 //Subnet definition taking in consideration feature flags
 var defaultSubnets = [
@@ -77,7 +118,7 @@ var defaultSubnets = [
     }
   }
   {
-    name: AzureFirewallManagementSubnetName
+    name: azureFirewallManagementSubnetName
     properties: {
       addressPrefix: azureFirewallSubnetManagementAddressPrefix
     }
@@ -147,6 +188,40 @@ module vnetHub '../../../../shared/bicep/network/vnet.bicep' = {
   }
 }
 
+@description('NSG Rules for the Managed DevOps Pool subnet.')
+module nsgDevOpsPool '../../../../shared/bicep/network/nsg.bicep' = if (deployManagedDevOpsPoolInHub) {
+  name: take('nsgDevOpsPool-${deployment().name}', 64)
+  scope: hubResourceGroup
+  params: {
+    name: naming.outputs.resourcesNames.managedDevOpsPoolNsg
+    location: location
+    tags: tags
+    securityRules: []
+    diagnosticWorkspaceId: hubLogAnalyticsWorkspace.outputs.logAnalyticsWsId
+  }
+}
+
+@description('The Route Table deployment')
+module egressLockdownUdr '../../../../shared/bicep/routeTables/main.bicep' = if (deployManagedDevOpsPoolInHub) {
+  name: take('egressLockdownUdr-${uniqueString(hubResourceGroup.id)}', 64)
+  scope: hubResourceGroup
+  params: {
+    name: naming.outputs.resourcesNames.routeTable
+    location: location
+    tags: tags
+    routes: [
+      {
+        name: 'defaultEgressLockdown'
+        properties: {
+          addressPrefix: '0.0.0.0/0'
+          nextHopType: 'VirtualAppliance'
+          nextHopIpAddress: azfw.outputs.afwPrivateIp
+        }
+      }
+    ]
+  }
+}
+
 @description('The Azure Firewall deployment. This would normally be already provisioned by your platform team.')
 module azfw './modules/azureFirewall.bicep' =  {
   scope: hubResourceGroup
@@ -160,6 +235,8 @@ module azfw './modules/azureFirewall.bicep' =  {
     publicIpName: naming.outputs.resourcesNames.azureFirewallPip
     spokeInfraSubnetAddressPrefix: spokeInfraSubnetAddressPrefix
     azureFirewallSubnetManagementAddressPrefix: azureFirewallSubnetManagementAddressPrefix
+    deployManagedDevOpsPool: deployManagedDevOpsPool
+    managedDevOpsPoolSubnetAddressPrefix: managedDevOpsPoolSubnetAddressPrefix
   }
 }
 
@@ -179,6 +256,45 @@ module bastion './modules/bastion.bicep' = if (enableBastion) {
     bastionVNetName: vnetHub.outputs.vnetName
   }
 }
+
+module vnetHubWithManagedDevOpsPool '../../../../shared/bicep/network/vnet.bicep' = if (deployManagedDevOpsPoolInHub) {
+  name: take('vnetHub-mdp-${deployment().name}', 64)
+  scope: hubResourceGroup
+  params: {
+    name: naming.outputs.resourcesNames.vnetHub
+    location: location
+    subnets: concat(vnetSubnets, managedDevOpsPoolSubnet)
+    vnetAddressPrefixes: vnetAddressPrefixes
+    tags: tags
+  }
+}
+
+module devCentre '../../../../shared/bicep/dev-center.bicep' = if (deployManagedDevOpsPoolInHub) {
+  name: take('devCentre-${deployment().name}', 64)
+  scope: hubResourceGroup
+  params: {
+    location: location
+    tags: tags
+    devCenterName: naming.outputs.resourcesNames.devCenter
+    devCenterProjectName: naming.outputs.resourcesNames.devCenterProject
+  }
+}
+
+module managedDevOpsPool '../../../../shared/bicep/managed-devops-pool.bicep' = if (deployManagedDevOpsPoolInHub) {
+  name: take('managedDevOpsPool-${deployment().name}', 64)
+  scope: hubResourceGroup
+  params: {
+    location: location
+    tags: tags
+    managedDevOpsPoolName: naming.outputs.resourcesNames.managedDevOpsPool
+    devCenterProjectName: naming.outputs.resourcesNames.devCenterProject
+    azureDevOpsOrganization: azureDevOpsOrganization
+    vnetName: vnetHubWithManagedDevOpsPool.outputs.vnetName
+    managedDevOpsPoolSubnetName: managedDevOpsPoolSubnetName
+    managedDevOpsPoolUserAssignedIdentity : naming.outputs.resourcesNames.managedDevOpsPoolUserAssignedIdentity
+  }
+}
+
 
 // ------------------
 // OUTPUTS

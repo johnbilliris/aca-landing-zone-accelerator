@@ -21,7 +21,7 @@
       "value": ""
     },
     "vnetAddressPrefixes": {
-        "value":  ["10.0.0.0/24"]
+        "value":  ["10.0.0.0/24", "10.0.1.0/24"]
     },
     "enableBastion": {
         "value": true
@@ -106,6 +106,18 @@
     },
     "deployZoneRedundantResources": {
       "value": true
+    },
+    "deployManagedDevOpsPool": {
+      "value": true
+    },
+    "managedDevOpsPoolLocation": {
+      "value": "Hub"
+    },
+    "managedDevOpsPoolSubnetAddressPrefix": {
+      "value": "10.0.1.0/28"
+    },
+    "azureDevOpsOrganization": {
+      "value": "mngenvmcap641953"
     }
   }
 }

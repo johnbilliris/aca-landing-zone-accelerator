@@ -96,6 +96,23 @@ param bastionSubnetAddressPrefix string = '10.1.2.64/26'
 
 param bastionSku string = 'Basic'
 
+
+@description('Optional. If true, Managed DevOps Pool resources will be deployed.')
+param deployManagedDevOpsPool bool = false
+@description('Optional. Location for the Managed DevOps Pool resources. Either in the Hub or the Spoke network.')
+@allowed([
+  'Hub'
+  'Spoke'
+])
+param managedDevOpsPoolLocation string = 'Hub'
+
+@description('CIDR to use for the Managed DevOps Pool subnet.')
+param managedDevOpsPoolSubnetAddressPrefix string = ''
+
+@description('The name of the Azure DevOps organization for the Managed DevOps Pool.')
+param azureDevOpsOrganization string = ''
+
+
 // ------------------
 // VARIABLES
 // ------------------
@@ -125,6 +142,9 @@ var hubResourceGroupName =  length(hubVNetResourceIdTokens) > 3 ? hubVNetResourc
 
 // This cannot be another value
 var bastionSubnetName = 'AzureBastionSubnet'
+var managedDevOpsPoolSubnetName = 'ManagedDevOpsPoolSubnet'
+
+var deployManagedDevOpsPoolInSpoke = deployManagedDevOpsPool && managedDevOpsPoolLocation == 'Spoke'
 
 // Subnet definition taking in consideration feature flags
 var defaultSubnets = [
@@ -183,15 +203,42 @@ var appGwAndDefaultSubnets = !empty(spokeApplicationGatewaySubnetAddressPrefix) 
     }
   ]) : bastionAndDefaultSubnets
 
-  //Append optional jumpbox subnet, if required
-var spokeSubnets = vmJumpboxOSType != 'none' ? concat(appGwAndDefaultSubnets, [
-    {
-      name: vmSubnetName
-      properties: {
-        addressPrefix: vmJumpBoxSubnetAddressPrefix
-      }
-    }
-  ]) : appGwAndDefaultSubnets
+// Append optional jumpbox subnet, if required
+// Append optional ManagedDevOpsPool subnet, if required
+var spokeSubnets = concat(appGwAndDefaultSubnets, 
+                          vmJumpboxOSType != 'none' ?  [
+                              {
+                                name: vmSubnetName
+                                properties: {
+                                  addressPrefix: vmJumpBoxSubnetAddressPrefix
+                                }
+                              }
+                            ]: [],
+                          deployManagedDevOpsPoolInSpoke ? [
+                              { 
+                                name: managedDevOpsPoolSubnetName
+                                properties: {
+                                  addressPrefix: managedDevOpsPoolSubnetAddressPrefix
+                                }
+                                networkSecurityGroup: {
+                                  id: nsgDevOpsPool.outputs.nsgId
+                                }
+                                routeTable: networkApplianceIpAddress != '' ? {
+                                  id: egressLockdownUdr.outputs.resourceId
+                                } : null
+                                delegations: [
+                                  {
+                                    name: 'devopspooldelegation'
+                                    properties: {
+                                      serviceName: 'Microsoft.DevopsInfrastructure/pools'
+                                    }
+                                  }
+                                ]
+                              }
+                            ]: []
+                          )
+
+
 
 // ------------------
 // RESOURCES
@@ -266,12 +313,25 @@ module nsgAppGw '../../../../shared/bicep/network/nsg.bicep' = if (!empty(spokeA
   }
 }
 
-@description('NSG Rules for the private enpoint subnet.')
+@description('NSG Rules for the private endpoint subnet.')
 module nsgPep '../../../../shared/bicep/network/nsg.bicep' = {
   name: take('nsgPep-${deployment().name}', 64)
   scope: spokeResourceGroup
   params: {
     name: naming.outputs.resourcesNames.pepNsg
+    location: location
+    tags: tags
+    securityRules: []
+    diagnosticWorkspaceId: logAnalyticsWorkspace.outputs.logAnalyticsWsId
+  }
+}
+
+@description('NSG Rules for the Managed DevOps Pool subnet.')
+module nsgDevOpsPool '../../../../shared/bicep/network/nsg.bicep' = {
+  name: take('nsgDevOpsPool-${deployment().name}', 64)
+  scope: spokeResourceGroup
+  params: {
+    name: naming.outputs.resourcesNames.managedDevOpsPoolNsg
     location: location
     tags: tags
     securityRules: []
@@ -400,6 +460,16 @@ module bastion '../01-hub/modules/bastion.bicep' = if (empty(hubVNetName) &&  en
   }
 }
 
+module devCentre '../../../../shared/bicep/dev-center.bicep' = if (deployManagedDevOpsPoolInSpoke) {
+  name: take('devCentre-${deployment().name}', 64)
+  scope: spokeResourceGroup
+  params: {
+    location: location
+    tags: tags
+    devCenterName: naming.outputs.resourcesNames.devCenter
+    devCenterProjectName: naming.outputs.resourcesNames.devCenterProject
+  }
+}
 
 // ------------------
 // OUTPUTS

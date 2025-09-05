@@ -26,6 +26,12 @@ param spokeInfraSubnetAddressPrefix string
 
 param azureFirewallSubnetManagementAddressPrefix string
 
+@description('Optional. If true, Managed DevOps Pool resources will be deployed.')
+param deployManagedDevOpsPool bool = false
+
+@description('CIDR to use for the Managed DevOps Pool subnet.')
+param managedDevOpsPoolSubnetAddressPrefix string = ''
+
 var applicationRuleCollections = [
   {
     name: 'ace-allow-rules'
@@ -225,6 +231,94 @@ var applicationRuleCollections = [
   }
 ]
 
+var managedDevOpsPoolRuleCollection = !deployManagedDevOpsPool ? [] : [
+  {
+    name: 'mdp-allow-rules'
+    properties: {
+      action: {
+        type: 'allow'
+      }
+      priority: 111
+      rules: [
+        {
+          name: 'mdp-general-allow-rules'
+          protocols: [
+            {
+              port: '80'
+              protocolType: 'HTTP'
+            }
+            {
+              port: '443'
+              protocolType: 'HTTPS'
+            }
+          ]
+          sourceAddresses: [
+            managedDevOpsPoolSubnetAddressPrefix
+          ]
+          targetFqdns: [
+            '*.prod.manageddevops.microsoft.com'
+            'rmprodbuilds.azureedge.net'
+            '*.queue.${environment().suffixes.storage}'
+            'download.agent.dev.azure.com'
+            'dev.azure.com'
+            'azure.archive.ubuntu.com'
+            'archive.ubuntu.com'
+            'www.microsoft.com'
+            'security.ubuntu.com'
+            'packages.microsoft.com'
+            'ppa.launchpad.net'
+            'dl.fedoraproject.org'
+            '*.services.visualstudio.com'
+            '*.vsblob.visualstudio.com'
+            '*.vssps.visualstudio.com'
+            '*.visualstudio.com'
+          ]
+        }
+        {
+          name: 'mdp-docker-allow-rules'
+          protocols: [
+            {
+              port: '443'
+              protocolType: 'HTTPS'
+            }
+          ]
+          sourceAddresses: [
+            managedDevOpsPoolSubnetAddressPrefix
+          ]
+          targetFqdns: [
+            'auth.docker.io'
+            'cdn.auth0.com'
+            'login.docker.com'
+            'auth.docker.com'
+            'hub.docker.com'
+            'registry-1.docker.io'
+            'production.cloudflare.docker.com'
+            'docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com'
+          ]
+        }
+        {
+          name: 'mdp-managed-identity-allow-rules'
+          protocols: [
+            {
+              port: '443'
+              protocolType: 'HTTPS'
+            }
+          ]
+          sourceAddresses: [
+            managedDevOpsPoolSubnetAddressPrefix
+          ]
+          targetFqdns: [
+            '*.identity.azure.net'
+            'login.microsoftonline.com'
+            '*.login.microsoftonline.com'
+            '*.login.microsoft.com'
+          ]
+        }
+      ]
+    }
+  }
+]
+
 var networkRules = [
   {
     name: 'ace-allow-rules'
@@ -328,7 +422,7 @@ module afw '../../../../../shared/bicep/azureFirewalls/main.bicep' = {
     azureSkuTier: 'Basic'
     vNetId: hubVnet.id
     additionalPublicIpConfigurations: []
-    applicationRuleCollections: applicationRuleCollections
+    applicationRuleCollections: deployManagedDevOpsPool ? concat(applicationRuleCollections, managedDevOpsPoolRuleCollection) : applicationRuleCollections
     networkRuleCollections: networkRules
     natRuleCollections: []
     threatIntelMode: 'Deny'
